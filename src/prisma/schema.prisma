@@ -1,0 +1,215 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  CAISSIER
+}
+
+enum ContractType {
+  JOURNALIER
+  SALAIRE_FIXE
+  HONORAIRE
+  CDD
+  CDI
+  STAGE
+  FREELANCE
+}
+
+enum PayPeriod {
+  MENSUEL
+  HEBDOMADAIRE
+  JOURNALIER
+}
+
+enum PayRunStatus {
+  BROUILLON
+  APPROUVE
+  CLOTURE
+}
+
+enum PayslipStatus {
+  BROUILLON
+  APPROUVE
+  PAYE_PARTIEL
+  PAYE_TOTAL
+}
+
+enum PaymentMethod {
+  ESPECES
+  VIREMENT_BANCAIRE
+  ORANGE_MONEY
+  WAVE
+  FREE_MONEY
+  CHEQUE
+  AUTRE
+}
+
+enum StatutPointage {
+  PRESENT
+  ABSENT
+  RETARD
+  CONGE
+  MALADE
+  AUTRE
+}
+
+enum CompanyAccessRequestStatus {
+  PENDING
+  APPROVED
+  DENIED
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  firstName String
+  lastName  String
+  role      Role
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+  createdPayRuns PayRun[] @relation("CreatedBy")
+  approvedPayRuns PayRun[] @relation("ApprovedBy")
+  closedPayRuns PayRun[] @relation("ClosedBy")
+  approvedPayslips Payslip[] @relation("ApprovedBy")
+  createdPayments Payment[] @relation("CreatedBy")
+  companyAccessRequestsAsRequester CompanyAccessRequest[] @relation("Requester")
+  companyAccessRequestsAsResponder CompanyAccessRequest[] @relation("Responder")
+}
+
+model Company {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  address   String?
+  phone     String?
+  email     String?
+  website   String?
+  logo      String?
+  isActive  Boolean   @default(true)
+  canSuperAdminView Boolean @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  users     User[]
+  employees Employee[]
+  payRuns   PayRun[]
+  companyAccessRequests CompanyAccessRequest[]
+}
+
+model Employee {
+  id        String   @id @default(uuid())
+  firstName String
+  lastName  String
+  email     String?  @unique
+  phone     String?
+  address   String?
+  position  String
+  contractType ContractType
+  salary    Decimal @db.Decimal(10, 2)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id])
+  attendances Attendance[]
+  payslips  Payslip[]
+}
+
+model PayRun {
+  id        String   @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id])
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  period    PayPeriod
+  status    PayRunStatus @default(BROUILLON)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String
+  creator   User @relation("CreatedBy", fields: [createdBy], references: [id])
+  approvedBy String?
+  approver  User? @relation("ApprovedBy", fields: [approvedBy], references: [id])
+  closedBy  String?
+  closer    User? @relation("ClosedBy", fields: [closedBy], references: [id])
+  payslips  Payslip[]
+}
+
+model Attendance {
+  id        String   @id @default(uuid())
+  employeeId String
+  employee  Employee @relation(fields: [employeeId], references: [id])
+  date      DateTime @db.Date
+  status    StatutPointage
+  checkIn   String?  // Heure d'entrée (format HH:MM)
+  checkOut  String?  // Heure de sortie (format HH:MM)
+  hoursWorked Decimal @db.Decimal(5, 2)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Payslip {
+  id        String   @id @default(uuid())
+  employeeId String
+  employee  Employee @relation(fields: [employeeId], references: [id])
+  payRunId String
+  payRun PayRun @relation(fields: [payRunId], references: [id])
+  grossSalary Decimal @db.Decimal(10, 2)
+  netSalary   Decimal @db.Decimal(10, 2)
+  deductions  Decimal @db.Decimal(10, 2)
+  bonuses     Decimal @db.Decimal(10, 2)
+  status     PayslipStatus @default(BROUILLON)
+  generatedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  approvedBy String?
+  approver   User? @relation("ApprovedBy", fields: [approvedBy], references: [id])
+  payments  Payment[]
+}
+
+model Payment {
+  id        String   @id @default(uuid())
+  payslipId String
+  payslip   Payslip @relation(fields: [payslipId], references: [id])
+  amount    Decimal @db.Decimal(10, 2)
+  method    PaymentMethod
+  paymentDate DateTime @default(now())
+  receiptPath String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String
+  creator   User @relation("CreatedBy", fields: [createdBy], references: [id])
+}
+
+model CompanyAccessRequest {
+  id             String                      @id @default(uuid())
+  requesterId    String
+  requester      User                        @relation("Requester", fields: [requesterId], references: [id])
+  targetCompanyId String
+  targetCompany  Company                     @relation(fields: [targetCompanyId], references: [id])
+  status         CompanyAccessRequestStatus  @default(PENDING)
+  requestedAt    DateTime                    @default(now())
+  respondedAt    DateTime?
+  responderId    String?
+  responder      User?                       @relation("Responder", fields: [responderId], references: [id])
+  message        String?
+  createdAt      DateTime                    @default(now())
+  updatedAt      DateTime                    @updatedAt
+}
